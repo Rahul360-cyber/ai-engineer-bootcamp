@@ -2,6 +2,7 @@ from rank_bm25 import BM25Okapi
 import re
 from vector_store import collection,query_chunks
 from reranker import rerank
+from query_transform import rewrite_query,generate_multiple_queries,generate_hypothetical_document
 
 data = collection.get(include = ["documents","metadatas"])
 
@@ -21,7 +22,7 @@ def build_bm25_index():
 
     return bm25,ids,documents,metadatas
 
-def sparse_search(question: str , top_k:int = 3)
+def sparse_search(question: str , top_k:int = 3):
     bm25,ids,documents,metadatas = build_bm25_index()
 
     tokenized_query = tokenize(question)
@@ -32,6 +33,7 @@ def sparse_search(question: str , top_k:int = 3)
     for id,document,metadata,score in ranked_results:
         final_result.append( {"id": id,
                 "documents" : document,
+
                  "metadata" :metadata,
                   "score" : score })
 
@@ -42,7 +44,7 @@ documents =["the model was a spectral compressor and vision transformer",
              "The thesis uses Huber loss for neural network training",
              "version v22 uses Random forest for height prediction",]
 
-tokenized_documents =[ documents.lower().split() for document in documents]
+tokenized_documents =[ document.lower().split() for document in documents]
 
 
 
@@ -104,6 +106,87 @@ def advanced_hybrid_search (question: str,model,candidate_k: int = 20 , fusion_k
 
     return final_rrf
 
+def multi_query_search(question:str,model,n_queries: int = 3,candidate_k : int = 20 ,fusion_k: int = 20 ,top_k : int = 5) -> list[dict]:
+    queries = generate_multiple_queries(question,n_queries = n_queries)
+
+    ranked_list =[]
+
+    for query in queries:
+        result = hybrid_search(query,model,candidate_k=candidate_k,top_k = fusion_k)
+        ranked_list.append(results)
+
+    fused_results = multi_rank_fusion(ranked_list,top_k=fusion_k)
+
+    final_results = rerank(question,fused_results,top_k = top_k)
+
+    return final_results
+
+def multi_rank_fusion(ranked_lists : list[list[dict]], k : int = 60, top_k: int = 20) -> list[dict]:
+    fused_scores = {}
+    chunk_data = {}
+
+    
+    for results in ranked_lists:
+        for rank,item in enumerate(results, start = 1):
+            chunk_id = item["id"]
+            fused_scores[chunk_id] = (
+                fused_scores.get(chunk_id, 0)
+                + 1 / (k + rank)
+            )
+            chunk_data[chunk_id] = item
+    ranked_results = sorted(fused_scores.items(),key = lambda item: item[1],reverse = True)[:top_k]
+    final_results = []
+    for chunk_id , score in ranked_results:
+        item = chunk_data[chunk_id]
+
+        final_results.append({
+            "id" : chunk_id,
+            "documents" : item["documents"],
+            "metadata" : item["metadata"],
+            "mrf_score" : score        })
+
+    return final_results
+
+def hyde_search(
+    question: str,
+    model,
+    candidate_k: int = 20,
+    fusion_k: int = 20,
+    top_k: int = 5
+) -> list[dict]:
+
+    hypothetical_doc = generate_hypothetical_document(question)
+
+    dense_results = query_chunks(
+        hypothetical_doc,
+        model,
+        top_k=candidate_k
+    )
+
+    sparse_results = sparse_search(
+        question,
+        top_k=candidate_k
+    )
+
+    fused_results = reciprocal_rank_fusion(
+        sparse_results,
+        dense_results,
+        k=60,
+        top_k=fusion_k
+    )
+
+    final_results = rerank(
+        question,
+        fused_results,
+        top_k=top_k
+    )
+
+    return final_results
+
+
+
+    
+
 if __name__ == "__main__":
     from sentence_transformers import SentenceTransformer
 
@@ -123,3 +206,5 @@ if __name__ == "__main__":
         print(f"Rerank score: {item['rerank_score']}")
         print(f"Metadata: {item['metadata']}")
         print(f"Document: {item['documents']}")
+
+
