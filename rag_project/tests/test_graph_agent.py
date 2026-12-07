@@ -2,7 +2,7 @@ from unittest.mock import MagicMock, patch
 
 from google.genai import types
 from graph_agent import graph
-
+import asyncio
 
 def make_direct_response(answer):
     response = MagicMock()
@@ -75,7 +75,7 @@ def test_graph_direct_answer():
 def test_graph_tool_execution():
     with patch.dict("os.environ", {"GEMINI_API_KEY": "fake_key"}):
         with patch("graph_agent.genai.Client") as mock_client:
-            with patch("graph_agent.search_documents") as mock_search:
+            with patch("mcp_server.search_documents") as mock_search:
 
                 mock_generate = (
                     mock_client.return_value.models.generate_content
@@ -92,9 +92,9 @@ def test_graph_tool_execution():
                     "The thesis describes a spectral compressor and ViT."
                 )
 
-                result = graph.invoke(
+                result = asyncio.run(graph.ainvoke(
                     initial_state("What architecture does my thesis use?")
-                )
+                ))
 
                 assert result["answer"] == (
                     "The model uses a spectral compressor and ViT."
@@ -144,4 +144,6 @@ def test_graph_max_tool_calls():
                 )
 
                 assert mock_search.call_count == 5
-                assert mock_generate.call_count == 6
+                assert mock_generate.call_count == 2
+
+

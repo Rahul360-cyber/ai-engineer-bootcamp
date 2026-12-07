@@ -5,6 +5,9 @@ import json
 from google import genai
 from google.genai import types
 import os
+from mcp import Client
+from mcp.types import TextContent
+from mcp_server import mcp
 
 MAX_TOOL_CALLS = 5
 
@@ -57,7 +60,7 @@ def route_agent(state:AgentState) -> str :
         return "tool"
     return "end"
 
-def tool_node(state : AgentState) -> dict:
+async def tool_node(state : AgentState) -> dict:
     tool = state["pending_tool"]
 
     if tool is None:
@@ -65,11 +68,31 @@ def tool_node(state : AgentState) -> dict:
 
     if tool["name"] != "search_documents":
         raise ValueError("unsupported tool")
+
+    async  with Client(mcp) as client:
+        result = await client.call_tool("search_thesis",{"query":tool["query"]})
+
+        if result.is_error:
+            raise RuntimeError(f"MCP tool execution failed: {result.content}")
+
+        retrieved_text = "\n".join(block.text
+                                   for block in result.content
+                                   if isinstance(block,TextContent))
+        tool_response = types.Part.from_function_response(name = "search_documents", response = {"result": retrieved_text})
+
+        return {
+            "messages" : state["messages"] + [types.Content(role = "tool",parts = [tool_response])],
+            "pending_tool" : None,
+            "tool_rounds" : state["tool_rounds"] + 1
+        }
+"""        
     result = search_documents(tool["query"])
 
     tool_response = types.Part.from_function_response(name = "search_documents", response = {"result" : result},)
     return {"messages" : state["messages"] + [types.Content (role="tool",parts=[tool_response],)], 
             "pending tool": None , "tool_rounds":state["tool_rounds"]+1}
+"""
+
 """
 def retrieve_node(state: AgentState) -> dict:
     question = state["question"]

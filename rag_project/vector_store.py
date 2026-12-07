@@ -38,9 +38,10 @@ def query_chunks(question,model,top_k=3):
    print("RAW METADATA:", results["metadatas"][0])
    print("RAW DISTANCES:", results["distances"][0])
    final_result =[]
-   for documents,metadata,distances in zip (results["documents"][0],results["metadatas"][0],results["distances"][0]):
+   for chunk_id,documents,metadata,distances in zip (results["ids"][0],results["documents"][0],results["metadatas"][0],results["distances"][0]):
         if distances < 1.6:
-            result = {"documents": documents,
+            result = {"id" : chunk_id,
+                 "documents": documents,
                         "metadata":metadata,
                         "distances": distances}
             final_result.append(result)
